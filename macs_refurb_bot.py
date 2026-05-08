@@ -117,7 +117,41 @@ def get_products_with_ram(content, min_ram_gb=64, keyword_filter=None):
         ram = dims.get('tsMemorySize', '')
         capacity = dims.get('dimensionCapacity', '')
         year = dims.get('dimensionRelYear', '')
+        screen = dims.get('dimensionScreensize', '')
         title = tile.get('title', '')[:50]
+
+        chip = ''
+        title_full = tile.get('title', '')
+        if 'M4 Max' in title_full:
+            chip = 'M4 Max'
+        elif 'M4 Pro' in title_full:
+            chip = 'M4 Pro'
+        elif 'M4' in title_full:
+            chip = 'M4'
+        elif 'M3 Ultra' in title_full:
+            chip = 'M3 Ultra'
+        elif 'M3 Max' in title_full:
+            chip = 'M3 Max'
+        elif 'M3 Pro' in title_full:
+            chip = 'M3 Pro'
+        elif 'M3' in title_full:
+            chip = 'M3'
+        elif 'M2 Ultra' in title_full:
+            chip = 'M2 Ultra'
+        elif 'M2 Max' in title_full:
+            chip = 'M2 Max'
+        elif 'M2 Pro' in title_full:
+            chip = 'M2 Pro'
+        elif 'M2' in title_full:
+            chip = 'M2'
+        elif 'M1 Ultra' in title_full:
+            chip = 'M1 Ultra'
+        elif 'M1 Max' in title_full:
+            chip = 'M1 Max'
+        elif 'M1 Pro' in title_full:
+            chip = 'M1 Pro'
+        elif 'M1' in title_full:
+            chip = 'M1'
 
         price_data = tile.get('price', {})
         currency = price_data.get('priceCurrency', 'EUR') if price_data else 'EUR'
@@ -126,7 +160,16 @@ def get_products_with_ram(content, min_ram_gb=64, keyword_filter=None):
 
         ram_gb = parse_ram(ram)
         if ram_gb >= min_ram_gb:
-            specs.append({'model': model, 'ram': ram, 'capacity': capacity, 'year': year, 'title': title, 'price': price_str})
+            specs.append({
+                'model': model,
+                'ram': ram,
+                'capacity': capacity,
+                'year': year,
+                'title': title,
+                'price': price_str,
+                'chip': chip,
+                'screen': screen
+            })
 
     return specs if specs else None
 
@@ -212,7 +255,9 @@ Available keywords: {", ".join(KEYWORD_CHOICES)} (default: {KEYWORD})
                                 log(f"    Products with >= {args.minram}GB RAM: {len(products) if products else 0}")
                                 if products:
                                     for p in products[:10]:
-                                        log(f"      - {p['model']}: {p['ram']} RAM, {p['capacity']} SSD, {p.get('price', 'N/A')}")
+                                        chip_info = f" {p.get('chip', '')}" if p.get('chip') else ''
+                                        screen_info = f" {p.get('screen', '')}" if p.get('screen') else ''
+                                        log(f"      - {p['model']}:{chip_info}{screen_info} {p['ram']} RAM, {p['capacity']} SSD, {p.get('price', 'N/A')}")
 
                                 keyword_results.append({
                                     'keyword': kw,
@@ -248,7 +293,11 @@ Available keywords: {", ".join(KEYWORD_CHOICES)} (default: {KEYWORD})
                         for kr in r['keyword_results']:
                             product_count = len(kr.get('products', [])) if kr.get('products') else 0
                             if product_count > 0:
-                                product_lines = [f"  - {p['model']}: {p['ram']} RAM, {p['capacity']} SSD, {p.get('price', 'N/A')}" for p in kr['products'][:5]]
+                                product_lines = []
+                                for p in kr['products'][:5]:
+                                    chip_info = f" {p.get('chip', '')}" if p.get('chip') else ''
+                                    screen_info = f" {p.get('screen', '')}" if p.get('screen') else ''
+                                    product_lines.append(f"  - {p['model']}:{chip_info}{screen_info} {p['ram']} RAM, {p['capacity']} SSD, {p.get('price', 'N/A')}")
                                 notification_lines.append(f"[{r['country']}] {kr['keyword_name']}: {product_count} products\n" + "\n".join(product_lines))
                             else:
                                 notification_lines.append(f"[{r['country']}] {kr['keyword_name']}: 0 products (no >= {args.minram}GB RAM items)")
