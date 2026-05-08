@@ -99,6 +99,24 @@ Or customize the `send_notification` function in `macs_refurb_bot.py` to use you
 4. Filters products by minimum RAM requirement
 5. Sends push notification with product details (model, RAM, SSD, price)
 
+## Testing
+
+Run the included test suite:
+
+```bash
+source .myenv/bin/activate
+python test_macs_refurb_bot.py
+```
+
+The test suite includes 22 tests covering:
+- Constants and configuration validation
+- Product extraction from HTML
+- RAM filtering logic
+- Keyword matching
+- Price extraction (EUR/USD)
+- Product field validation
+- HTTP fetch handling
+
 ## License
 
 MIT
