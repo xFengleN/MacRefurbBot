@@ -5,6 +5,5 @@ logs/
 __pycache__/
 *.log
 .DS_Store
-test*.py
 outputs/
 new_macs_refurb_bot*.py
