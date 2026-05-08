@@ -315,7 +315,10 @@ Available keywords: {", ".join(KEYWORD_CHOICES)} (default: {KEYWORD})
                 log(f"No products with >= {args.minram}GB RAM for any of the keywords {args.keywords}.")
 
             now = time.time()
-            if now - last_heartbeat >= args.heartbeat:
+            elapsed_since_heartbeat = now - last_heartbeat
+            log(f"Heartbeat check: {elapsed_since_heartbeat}s elapsed, threshold: {args.heartbeat}s")
+            if elapsed_since_heartbeat >= args.heartbeat:
+                log("Sending heartbeat notification...")
                 send_notification(f"Heartbeat - Bot is alive (checked {regions} every {args.interval}s)")
                 last_heartbeat = now
 
