@@ -1,5 +1,6 @@
 import time
 import requests
+import threading
 from bs4 import BeautifulSoup
 import argparse
 import os
@@ -228,6 +229,16 @@ Available keywords: {", ".join(KEYWORD_CHOICES)} (default: {KEYWORD})
     setup_logging(args.log, args.logdir)
     log(f"Bot is starting... (check interval: {args.interval}s, heartbeat: {args.heartbeat}s, keywords: {args.keywords}, min RAM: {args.minram}GB, regions: {regions})")
 
+    def heartbeat_loop():
+        log("Heartbeat thread started.")
+        while True:
+            time.sleep(args.heartbeat)
+            log("Heartbeat tick.")
+            send_notification(f"Heartbeat - Bot is alive (checked {regions} every {args.interval}s)")
+
+    heartbeat_thread = threading.Thread(target=heartbeat_loop, daemon=True)
+    heartbeat_thread.start()
+
     last_heartbeat = time.time()
 
     try:
@@ -250,19 +261,35 @@ Available keywords: {", ".join(KEYWORD_CHOICES)} (default: {KEYWORD})
                             for kw in matched_keywords:
                                 kw_name = "Mac Studio" if kw == "studio" else "MacBook Pro"
                                 log(f"  Keyword '{kw}' ({kw_name}) found on {country['name']}.")
-                                products = get_products_with_ram(content, args.minram, keyword_filter=kw)
+                                all_products = get_products_with_ram(content, 0, keyword_filter=kw)
+                                high_ram_products = get_products_with_ram(content, args.minram, keyword_filter=kw)
 
-                                log(f"    Products with >= {args.minram}GB RAM: {len(products) if products else 0}")
-                                if products:
-                                    for p in products[:10]:
+                                def format_products(prods):
+                                    lines = []
+                                    for p in (prods or [])[:10]:
                                         chip_info = f" {p.get('chip', '')}" if p.get('chip') else ''
                                         screen_info = f" {p.get('screen', '')}" if p.get('screen') else ''
-                                        log(f"      - {p['model']}:{chip_info}{screen_info} {p['ram']} RAM, {p['capacity']} SSD, {p.get('price', 'N/A')}")
+                                        lines.append(f"      - {p['model']}:{chip_info}{screen_info} {p['ram']} RAM, {p['capacity']} SSD, {p.get('price', 'N/A')}")
+                                    return lines
+
+                                if kw == 'studio':
+                                    log(f"    Products total: {len(all_products) if all_products else 0}")
+                                    for line in format_products(all_products):
+                                        log(line)
+                                    log(f"    Products with >= {args.minram}GB RAM: {len(high_ram_products) if high_ram_products else 0}")
+                                    for line in format_products(high_ram_products):
+                                        log(line)
+                                else:
+                                    log(f"    Products total: {len(all_products) if all_products else 0}")
+                                    log(f"    Products with >= {args.minram}GB RAM: {len(high_ram_products) if high_ram_products else 0}")
+                                    for line in format_products(high_ram_products):
+                                        log(line)
 
                                 keyword_results.append({
                                     'keyword': kw,
                                     'keyword_name': kw_name,
-                                    'products': products
+                                    'products': all_products,
+                                    'high_ram_products': high_ram_products
                                 })
 
                             if keyword_results:
@@ -291,36 +318,43 @@ Available keywords: {", ".join(KEYWORD_CHOICES)} (default: {KEYWORD})
                         notification_lines.append(f"[{r['country']}] {r['error'].upper()}")
                     elif r.get('keyword_results'):
                         for kr in r['keyword_results']:
-                            product_count = len(kr.get('products', [])) if kr.get('products') else 0
-                            if product_count > 0:
-                                product_lines = []
-                                for p in kr['products'][:5]:
-                                    chip_info = f" {p.get('chip', '')}" if p.get('chip') else ''
-                                    screen_info = f" {p.get('screen', '')}" if p.get('screen') else ''
-                                    product_lines.append(f"  - {p['model']}:{chip_info}{screen_info} {p['ram']} RAM, {p['capacity']} SSD, {p.get('price', 'N/A')}")
-                                notification_lines.append(f"[{r['country']}] {kr['keyword_name']}: {product_count} products\n" + "\n".join(product_lines))
-                            else:
-                                notification_lines.append(f"[{r['country']}] {kr['keyword_name']}: 0 products (no >= {args.minram}GB RAM items)")
+                                all_product_count = len(kr.get('products') or [])
+                                high_ram_count = len(kr.get('high_ram_products') or [])
+                                if all_product_count > 0:
+                                    kw = kr['keyword']
+                                    if kw == 'studio':
+                                        product_lines = []
+                                        for p in (kr.get('products') or [])[:10]:
+                                            chip_info = f" {p.get('chip', '')}" if p.get('chip') else ''
+                                            screen_info = f" {p.get('screen', '')}" if p.get('screen') else ''
+                                            product_lines.append(f"  - {p['model']}:{chip_info}{screen_info} {p['ram']} RAM, {p['capacity']} SSD, {p.get('price', 'N/A')}")
+                                        if high_ram_count > 0:
+                                            notification_lines.append(f"[{r['country']}] Mac Studio: {all_product_count} products ({high_ram_count} >= {args.minram}GB RAM)\n" + "\n".join(product_lines))
+                                        else:
+                                            notification_lines.append(f"[{r['country']}] Mac Studio: {all_product_count} products (0 >= {args.minram}GB RAM)\n" + "\n".join(product_lines))
+                                    else:
+                                        if high_ram_count > 0:
+                                            product_lines = []
+                                            for p in (kr.get('high_ram_products') or [])[:10]:
+                                                chip_info = f" {p.get('chip', '')}" if p.get('chip') else ''
+                                                screen_info = f" {p.get('screen', '')}" if p.get('screen') else ''
+                                                product_lines.append(f"  - {p['model']}:{chip_info}{screen_info} {p['ram']} RAM, {p['capacity']} SSD, {p.get('price', 'N/A')}")
+                                            notification_lines.append(f"[{r['country']}] {kr['keyword_name']}: {high_ram_count} products (>= {args.minram}GB RAM)\n" + "\n".join(product_lines))
+                                        else:
+                                            notification_lines.append(f"[{r['country']}] {kr['keyword_name']}: 0 products (no >= {args.minram}GB RAM items)")
+                                else:
+                                    notification_lines.append(f"[{r['country']}] {kr['keyword_name']}: 0 products (no >= {args.minram}GB RAM items)")
 
-                has_products = any(kr.get('products') for r in all_results for kr in r.get('keyword_results', []))
+                has_high_ram_products = any(len(kr.get('high_ram_products') or []) > 0 for r in all_results for kr in r.get('keyword_results', []))
 
-            # Send if has products OR single keyword specified (even if 0 products, just to confirm it's working)
-            if has_products or len(args.keywords) == 1:
-                if has_products:
-                    msg = f"HEY!!!!!! GO GO GO!!!! Found matching products!\n\n" + "\n\n".join(notification_lines)
-                else:
-                    msg = f"Keywords checked but no products with >= {args.minram}GB RAM found.\n\n" + "\n".join(notification_lines)
+            if has_high_ram_products:
+                msg = f"GO GO GO!!!! Found high RAM products!\n\n" + "\n\n".join(notification_lines)
+                send_notification(msg)
+            elif any(len(kr.get('products') or []) > 0 for r in all_results for kr in r.get('keyword_results', [])):
+                msg = f"Keywords checked - found products (none with >= {args.minram}GB RAM)\n\n" + "\n\n".join(notification_lines)
                 send_notification(msg)
             else:
-                log(f"No products with >= {args.minram}GB RAM for any of the keywords {args.keywords}.")
-
-            now = time.time()
-            elapsed_since_heartbeat = now - last_heartbeat
-            log(f"Heartbeat check: {elapsed_since_heartbeat}s elapsed, threshold: {args.heartbeat}s")
-            if elapsed_since_heartbeat >= args.heartbeat:
-                log("Sending heartbeat notification...")
-                send_notification(f"Heartbeat - Bot is alive (checked {regions} every {args.interval}s)")
-                last_heartbeat = now
+                log(f"No products found for any of the keywords {args.keywords}.")
 
             time.sleep(args.interval)
     except KeyboardInterrupt:
