@@ -1,6 +1,7 @@
 import time
 import requests
 import threading
+import json
 from bs4 import BeautifulSoup
 import argparse
 import os
@@ -27,7 +28,51 @@ DEFAULT_CHECK_INTERVAL = 1800
 DEFAULT_HEARTBEAT_INTERVAL = 3600
 DEFAULT_LOG_DIR = "./logs"
 
+FX_RATES_TO_DKK = {
+    'EUR': 7.45,
+    'USD': 6.85,
+    'CHF': 7.95,
+    'GBP': 8.75,
+}
+
+_fx_rates_cache = None
+_fx_cache_time = 0
+FX_CACHE_TTL = 3600
+
 logger = logging.getLogger(__name__)
+
+
+def get_fx_rates_to_dkk():
+    global _fx_rates_cache, _fx_cache_time
+    now = time.time()
+    if _fx_rates_cache and (now - _fx_cache_time) < FX_CACHE_TTL:
+        return _fx_rates_cache
+    try:
+        resp = requests.get(
+            "https://api.frankfurter.dev/v1/latest?base=EUR&symbols=USD,CHF,GBP,DKK",
+            timeout=5
+        )
+        if resp.status_code == 200:
+            data = resp.json()
+            rates = data.get('rates', {})
+            _fx_rates_cache = {
+                'EUR': 1.0,
+                'USD': rates.get('USD', 6.85),
+                'CHF': rates.get('CHF', 7.95),
+                'GBP': rates.get('GBP', 8.75),
+                'DKK': rates.get('DKK', 7.45),
+            }
+            _fx_cache_time = now
+            logger.info(f"FX rates updated: {_fx_rates_cache}")
+            return _fx_rates_cache
+    except Exception as e:
+        logger.warning(f"Failed to fetch FX rates: {e}")
+    return {
+        'EUR': 1.0,
+        'USD': 6.85,
+        'CHF': 7.95,
+        'GBP': 8.75,
+    }
 
 
 def setup_logging(enable_logging, log_dir=DEFAULT_LOG_DIR):
@@ -122,7 +167,7 @@ def get_products_with_ram(content, min_ram_gb=64, keyword_filter=None):
         title = tile.get('title', '')[:50]
 
         chip = ''
-        title_full = tile.get('title', '')
+        title_full = tile.get('title', '').replace('\xa0', ' ')
         if 'M4 Max' in title_full:
             chip = 'M4 Max'
         elif 'M4 Pro' in title_full:
@@ -157,7 +202,20 @@ def get_products_with_ram(content, min_ram_gb=64, keyword_filter=None):
         price_data = tile.get('price', {})
         currency = price_data.get('priceCurrency', 'EUR') if price_data else 'EUR'
         price = price_data.get('currentPrice', {}).get('raw_amount', '') if price_data else ''
-        price_str = f"{price} {currency}" if price else 'N/A'
+        if price:
+            try:
+                rates = get_fx_rates_to_dkk()
+                price_val = float(price)
+                price_fmt = f"{price_val:,.0f} {currency}"
+                if currency == 'DKK':
+                    price_dkk = f"{price_val:,.0f}"
+                else:
+                    price_dkk = f"{round(price_val * rates.get(currency) * rates.get('DKK')):,}"
+                price_str = f"{price_fmt} ({price_dkk} DKK)"
+            except (ValueError, TypeError):
+                price_str = f"{price} {currency}"
+        else:
+            price_str = 'N/A'
 
         ram_gb = parse_ram(ram)
         if ram_gb >= min_ram_gb:
