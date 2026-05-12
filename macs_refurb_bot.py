@@ -350,15 +350,20 @@ Available keywords: {", ".join(KEYWORD_CHOICES)} (default: {KEYWORD})
                                     'high_ram_products': high_ram_products
                                 })
 
-                            if keyword_results:
-                                all_results.append({
-                                    'region': region,
-                                    'country': country['name'],
-                                    'url': url,
-                                    'keyword_results': keyword_results
-                                })
+                            all_results.append({
+                                'region': region,
+                                'country': country['name'],
+                                'url': url,
+                                'keyword_results': keyword_results
+                            })
                         else:
-                            log(f"Keywords {args.keywords} NOT found on {country['name']}.")
+                            log(f"No keywords {args.keywords} found on {country['name']}.")
+                            all_results.append({
+                                'region': region,
+                                'country': country['name'],
+                                'url': url,
+                                'keyword_results': []
+                            })
                     else:
                         log(f"Failed to fetch content for {country['name']}.")
                 except requests.exceptions.Timeout:
@@ -402,17 +407,24 @@ Available keywords: {", ".join(KEYWORD_CHOICES)} (default: {KEYWORD})
                                             notification_lines.append(f"[{r['country']}] {kr['keyword_name']}: 0 products (no >= {args.minram}GB RAM items)")
                                 else:
                                     notification_lines.append(f"[{r['country']}] {kr['keyword_name']}: 0 products (no >= {args.minram}GB RAM items)")
+                    else:
+                        notification_lines.append(f"[{r['country']}] No matching keywords found")
 
                 has_high_ram_products = any(len(kr.get('high_ram_products') or []) > 0 for r in all_results for kr in r.get('keyword_results', []))
+                has_any_products = any(len(kr.get('products') or []) > 0 for r in all_results for kr in r.get('keyword_results', []))
+                has_any_results = bool(all_results)
 
             if has_high_ram_products:
                 msg = f"GO GO GO!!!! Found high RAM products!\n\n" + "\n\n".join(notification_lines)
                 send_notification(msg)
-            elif any(len(kr.get('products') or []) > 0 for r in all_results for kr in r.get('keyword_results', [])):
+            elif has_any_products:
                 msg = f"Keywords checked - found products (none with >= {args.minram}GB RAM)\n\n" + "\n\n".join(notification_lines)
                 send_notification(msg)
+            elif has_any_results:
+                msg = f"No products found for keywords {args.keywords}\n\n" + "\n\n".join(notification_lines)
+                send_notification(msg)
             else:
-                log(f"No products found for any of the keywords {args.keywords}.")
+                log(f"No results for any region.")
 
             time.sleep(args.interval)
     except KeyboardInterrupt:
