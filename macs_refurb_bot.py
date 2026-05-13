@@ -24,8 +24,8 @@ DEFAULT_COUNTRY = 'de'
 KEYWORD = "studio"
 KEYWORD_CHOICES = ['studio', 'macbook-pro']
 
-DEFAULT_CHECK_INTERVAL = 1800
-DEFAULT_HEARTBEAT_INTERVAL = 3600
+DEFAULT_CHECK_INTERVAL = 30
+DEFAULT_HEARTBEAT_INTERVAL = 60
 DEFAULT_LOG_DIR = "./logs"
 
 FX_RATES_TO_DKK = {
@@ -254,16 +254,13 @@ def main():
   python macs_refurb_bot.py -r de fr                 # Check Germany and France
   python macs_refurb_bot.py -r all                    # Check all regions
   python macs_refurb_bot.py -r all -l                # All regions with logging
-  python macs_refurb_bot.py -m 32 -i 600             # 32GB min RAM, 10min interval
-
-Available regions: {", ".join(c["code"] for c in COUNTRIES)} (default: {DEFAULT_COUNTRY})
-Available keywords: {", ".join(KEYWORD_CHOICES)} (default: {KEYWORD})
+  python macs_refurb_bot.py -m 32 -i 10              # 32GB min RAM, 10min interval
 '''
     )
     parser.add_argument('-i', '--interval', type=int, default=DEFAULT_CHECK_INTERVAL,
-                        help=f'Check interval in seconds (default: {DEFAULT_CHECK_INTERVAL}s = {DEFAULT_CHECK_INTERVAL//60}min)')
+                        help=f'Check interval in minutes (default: {DEFAULT_CHECK_INTERVAL})')
     parser.add_argument('-b', '--heartbeat', type=int, default=DEFAULT_HEARTBEAT_INTERVAL,
-                        help=f'Heartbeat interval in seconds (default: {DEFAULT_HEARTBEAT_INTERVAL}s = {DEFAULT_HEARTBEAT_INTERVAL//60}min)')
+                        help=f'Heartbeat interval in minutes (default: {DEFAULT_HEARTBEAT_INTERVAL})')
     parser.add_argument('-l', '--log', action='store_true',
                         help='Enable logging to ./logs folder')
     parser.add_argument('-d', '--logdir', type=str, default=DEFAULT_LOG_DIR,
@@ -285,18 +282,20 @@ Available keywords: {", ".join(KEYWORD_CHOICES)} (default: {KEYWORD})
         regions = [DEFAULT_COUNTRY]
 
     setup_logging(args.log, args.logdir)
-    log(f"Bot is starting... (check interval: {args.interval}s, heartbeat: {args.heartbeat}s, keywords: {args.keywords}, min RAM: {args.minram}GB, regions: {regions})")
+    log(f"Bot is starting... (check interval: {args.interval}min, heartbeat: {args.heartbeat}min, keywords: {args.keywords}, min RAM: {args.minram}GB, regions: {regions})")
 
     def heartbeat_loop():
         log("Heartbeat thread started.")
         while True:
-            time.sleep(args.heartbeat)
+            time.sleep(heartbeat_sec)
             log("Heartbeat tick.")
-            send_notification(f"Heartbeat - Bot is alive (checked {regions} every {args.interval}s)")
+            send_notification(f"Heartbeat - Bot is alive (checked {regions} every {args.interval}min)")
 
     heartbeat_thread = threading.Thread(target=heartbeat_loop, daemon=True)
     heartbeat_thread.start()
 
+    interval_sec = args.interval * 60
+    heartbeat_sec = args.heartbeat * 60
     last_heartbeat = time.time()
 
     try:
@@ -426,7 +425,7 @@ Available keywords: {", ".join(KEYWORD_CHOICES)} (default: {KEYWORD})
             else:
                 log(f"No results for any region.")
 
-            time.sleep(args.interval)
+            time.sleep(interval_sec)
     except KeyboardInterrupt:
         log("Bot stopped.")
 if __name__ == "__main__":
