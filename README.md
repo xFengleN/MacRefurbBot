@@ -7,9 +7,12 @@ Monitor Apple refurbished store for Mac Studio and MacBook Pro with custom RAM t
 - Monitor multiple Apple store regions (Germany, France, Netherlands, Italy, Switzerland, Spain, US)
 - Support for Mac Studio and MacBook Pro detection
 - Filter by minimum RAM (e.g., 64GB+)
-- Push notifications via ntfy.sh
+- Push notifications via ntfy.sh (only when matching products are found)
+- Startup notification with bot configuration
+- Periodic summary notifications with product counts
+- Heartbeat notifications to confirm bot is running
 - Logging support
-- Configurable check and heartbeat intervals
+- Configurable check, heartbeat, and summary intervals
 
 ## Installation
 
@@ -29,10 +32,7 @@ pip install requests beautifulsoup4
 ## Usage
 
 ```bash
-# Activate virtual environment
-source .myenv/bin/activate
-
-# Default: Germany, Mac Studio, 64GB min RAM, 30min interval
+# Default: Germany, Mac Studio, 64GB min, 30min check interval, 1hr heartbeat
 python macs_refurb_bot.py
 
 # Search for Mac Studio only
@@ -56,16 +56,23 @@ python macs_refurb_bot.py -m 32
 # Enable logging to ./logs folder
 python macs_refurb_bot.py -l
 
-# Full example: all regions, 10min check interval, 1hr heartbeat, logging enabled
-python macs_refurb_bot.py -r all -i 600 -b 3600 -l
+# Summary every 6 hours
+python macs_refurb_bot.py -sum 6
+
+# Heartbeat every 2 hours, summary every 12 hours
+python macs_refurb_bot.py -b 2 -sum 12
+
+# Full example: all regions, 10min check interval, 2hr heartbeat, 6hr summary, logging enabled
+python macs_refurb_bot.py -r all -i 10 -b 2 -sum 6 -l
 ```
 
 ## Command Line Options
 
 | Option | Description | Default |
 |--------|-------------|---------|
-| `-i, --interval` | Check interval in seconds | 1800 (30 min) |
-| `-b, --heartbeat` | Heartbeat interval in seconds | 3600 (1 hr) |
+| `-i, --interval` | Check interval in minutes | 30 |
+| `-b, --heartbeat` | Heartbeat interval in hours | 1 |
+| `-sum, --summary` | Send summary notification every x hours | Disabled |
 | `-l, --log` | Enable logging to ./logs folder | Disabled |
 | `-d, --logdir` | Log directory | ./logs |
 | `-r, --regions` | Regions to check (e.g., -r de fr or -r all) | de |
@@ -93,11 +100,13 @@ Or customize the `send_notification` function in `macs_refurb_bot.py` to use you
 
 ## How It Works
 
-1. Fetches the Apple refurbished store page for the specified region
-2. Checks if the specified keyword(s) exist in the page
-3. Parses the product data from `REFURB_GRID_BOOTSTRAP` JavaScript variable
-4. Filters products by minimum RAM requirement
-5. Sends push notification with product details (model, RAM, SSD, price)
+1. Sends a startup notification with bot configuration (keywords, RAM threshold, regions, intervals)
+2. Fetches the Apple refurbished store page for the specified region
+3. Checks if the specified keyword(s) exist in the page
+4. Parses the product data from `REFURB_GRID_BOOTSTRAP` JavaScript variable
+5. Filters products by minimum RAM requirement
+6. Sends push notification only when products matching criteria are found
+7. Optionally sends periodic summary notifications with aggregated product counts
 
 ## Testing
 

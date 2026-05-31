@@ -25,7 +25,7 @@ KEYWORD = "studio"
 KEYWORD_CHOICES = ['studio', 'macbook-pro']
 
 DEFAULT_CHECK_INTERVAL = 30
-DEFAULT_HEARTBEAT_INTERVAL = 60
+DEFAULT_HEARTBEAT_INTERVAL = 1
 DEFAULT_LOG_DIR = "./logs"
 
 FX_RATES_TO_DKK = {
@@ -252,15 +252,19 @@ def main():
   python macs_refurb_bot.py -k studio                # Search for Mac Studio
   python macs_refurb_bot.py -k macbook-pro           # Search for MacBook Pro
   python macs_refurb_bot.py -r de fr                 # Check Germany and France
-  python macs_refurb_bot.py -r all                    # Check all regions
+  python macs_refurb_bot.py -r all                   # Check all regions
   python macs_refurb_bot.py -r all -l                # All regions with logging
   python macs_refurb_bot.py -m 32 -i 10              # 32GB min RAM, 10min interval
+  python macs_refurb_bot.py -sum 6                   # Summary every 6 hours
+  python macs_refurb_bot.py -b 2 -sum 12             # Heartbeat every 2hr, summary every 12hr
 '''
     )
     parser.add_argument('-i', '--interval', type=int, default=DEFAULT_CHECK_INTERVAL,
                         help=f'Check interval in minutes (default: {DEFAULT_CHECK_INTERVAL})')
     parser.add_argument('-b', '--heartbeat', type=int, default=DEFAULT_HEARTBEAT_INTERVAL,
-                        help=f'Heartbeat interval in minutes (default: {DEFAULT_HEARTBEAT_INTERVAL})')
+                        help=f'Heartbeat interval in hours (default: {DEFAULT_HEARTBEAT_INTERVAL})')
+    parser.add_argument('-sum', '--summary', type=int, default=None,
+                        help='Send summary notification every x hours (default: disabled)')
     parser.add_argument('-l', '--log', action='store_true',
                         help='Enable logging to ./logs folder')
     parser.add_argument('-d', '--logdir', type=str, default=DEFAULT_LOG_DIR,
@@ -282,7 +286,15 @@ def main():
         regions = [DEFAULT_COUNTRY]
 
     setup_logging(args.log, args.logdir)
-    log(f"Bot is starting... (check interval: {args.interval}min, heartbeat: {args.heartbeat}min, keywords: {args.keywords}, min RAM: {args.minram}GB, regions: {regions})")
+    log(f"Bot is starting... (check interval: {args.interval}min, heartbeat: {args.heartbeat}hr, keywords: {args.keywords}, min RAM: {args.minram}GB, regions: {regions}, summary: {'disabled' if args.summary is None else f'every {args.summary}hr'})")
+
+    interval_sec = args.interval * 60
+    heartbeat_sec = args.heartbeat * 3600
+    summary_sec = args.summary * 3600 if args.summary else None
+
+    last_summary_time = time.time()
+    cycle_count = 0
+    summary_counts = {kw: 0 for kw in args.keywords}
 
     def heartbeat_loop():
         log("Heartbeat thread started.")
@@ -294,9 +306,18 @@ def main():
     heartbeat_thread = threading.Thread(target=heartbeat_loop, daemon=True)
     heartbeat_thread.start()
 
-    interval_sec = args.interval * 60
-    heartbeat_sec = args.heartbeat * 60
     last_heartbeat = time.time()
+
+    startup_kw = ", ".join(["Mac Studio" if kw == "studio" else "MacBook Pro" for kw in args.keywords])
+    startup_regions = ", ".join([next(c['name'] for c in COUNTRIES if c['code'] == r) for r in regions])
+    send_notification(
+        f"Bot started\n"
+        f"Keywords: {startup_kw}\n"
+        f"Min RAM: {args.minram}GB\n"
+        f"Regions: {startup_regions}\n"
+        f"Check: every {args.interval}min | Heartbeat: every {args.heartbeat}hr"
+        + (f" | Summary: every {args.summary}hr" if args.summary else "")
+    )
 
     try:
         while True:
@@ -372,58 +393,59 @@ def main():
                     log(f"Error occurred for {country['name']}: {e}")
                     all_results.append({'region': region, 'country': country['name'], 'error': str(e)})
 
-            # Send single notification with all results
-            if all_results:
+            # Accumulate results and increment cycle count
+            cycle_count += 1
+            has_high_ram_products = False
+
+            for r in all_results:
+                for kr in r.get('keyword_results', []):
+                    high_ram_count = len(kr.get('high_ram_products') or [])
+                    if high_ram_count > 0:
+                        has_high_ram_products = True
+                        kw = kr['keyword']
+                        summary_counts[kw] = summary_counts.get(kw, 0) + high_ram_count
+
+            # Send notification ONLY when high RAM products are found
+            if all_results and has_high_ram_products:
                 notification_lines = []
                 for r in all_results:
                     if 'error' in r:
                         notification_lines.append(f"[{r['country']}] {r['error'].upper()}")
                     elif r.get('keyword_results'):
                         for kr in r['keyword_results']:
-                                all_product_count = len(kr.get('products') or [])
-                                high_ram_count = len(kr.get('high_ram_products') or [])
-                                if all_product_count > 0:
-                                    kw = kr['keyword']
-                                    if kw == 'studio':
-                                        product_lines = []
-                                        for p in (kr.get('products') or [])[:10]:
-                                            chip_info = f" {p.get('chip', '')}" if p.get('chip') else ''
-                                            screen_info = f" {p.get('screen', '')}" if p.get('screen') else ''
-                                            product_lines.append(f"  - {p['model']}:{chip_info}{screen_info} {p['ram']} RAM, {p['capacity']} SSD, {p.get('price', 'N/A')}")
-                                        if high_ram_count > 0:
-                                            notification_lines.append(f"[{r['country']}] Mac Studio: {all_product_count} products ({high_ram_count} >= {args.minram}GB RAM)\n" + "\n".join(product_lines))
-                                        else:
-                                            notification_lines.append(f"[{r['country']}] Mac Studio: {all_product_count} products (0 >= {args.minram}GB RAM)\n" + "\n".join(product_lines))
-                                    else:
-                                        if high_ram_count > 0:
-                                            product_lines = []
-                                            for p in (kr.get('high_ram_products') or [])[:10]:
-                                                chip_info = f" {p.get('chip', '')}" if p.get('chip') else ''
-                                                screen_info = f" {p.get('screen', '')}" if p.get('screen') else ''
-                                                product_lines.append(f"  - {p['model']}:{chip_info}{screen_info} {p['ram']} RAM, {p['capacity']} SSD, {p.get('price', 'N/A')}")
-                                            notification_lines.append(f"[{r['country']}] {kr['keyword_name']}: {high_ram_count} products (>= {args.minram}GB RAM)\n" + "\n".join(product_lines))
-                                        else:
-                                            notification_lines.append(f"[{r['country']}] {kr['keyword_name']}: 0 products (no >= {args.minram}GB RAM items)")
-                                else:
-                                    notification_lines.append(f"[{r['country']}] {kr['keyword_name']}: 0 products (no >= {args.minram}GB RAM items)")
-                    else:
-                        notification_lines.append(f"[{r['country']}] No matching keywords found")
+                            high_ram_count = len(kr.get('high_ram_products') or [])
+                            if high_ram_count > 0:
+                                product_lines = []
+                                for p in (kr.get('high_ram_products') or [])[:10]:
+                                    chip_info = f" {p.get('chip', '')}" if p.get('chip') else ''
+                                    screen_info = f" {p.get('screen', '')}" if p.get('screen') else ''
+                                    product_lines.append(f"  - {p['model']}:{chip_info}{screen_info} {p['ram']} RAM, {p['capacity']} SSD, {p.get('price', 'N/A')}")
+                                notification_lines.append(f"[{r['country']}] {kr['keyword_name']}: {high_ram_count} products (>= {args.minram}GB RAM)\n" + "\n".join(product_lines))
 
-                has_high_ram_products = any(len(kr.get('high_ram_products') or []) > 0 for r in all_results for kr in r.get('keyword_results', []))
-                has_any_products = any(len(kr.get('products') or []) > 0 for r in all_results for kr in r.get('keyword_results', []))
-                has_any_results = bool(all_results)
-
-            if has_high_ram_products:
                 msg = f"GO GO GO!!!! Found high RAM products!\n\n" + "\n\n".join(notification_lines)
                 send_notification(msg)
-            elif has_any_products:
-                msg = f"Keywords checked - found products (none with >= {args.minram}GB RAM)\n\n" + "\n\n".join(notification_lines)
+            elif not all_results:
+                log("No results for any region.")
+
+            # Send summary if enabled and interval elapsed
+            if summary_sec and (time.time() - last_summary_time) >= summary_sec:
+                summary_parts = []
+                for kw in args.keywords:
+                    count = summary_counts.get(kw, 0)
+                    if count > 0:
+                        kw_name = "Mac Studio" if kw == "studio" else "MacBook Pro"
+                        summary_parts.append(f"{count} {kw_name} >= {args.minram}GB")
+
+                if summary_parts:
+                    product_summary = ", ".join(summary_parts)
+                    msg = f"Summary - Bot checked {cycle_count} times across {len(regions)} regions\n{cycle_count} cycles found products: {product_summary}\nLast check: {datetime.now().strftime('%Y-%m-%d %H:%M')}"
+                else:
+                    msg = f"Summary - Bot checked {cycle_count} times across {len(regions)} regions\nNo products found matching criteria\nLast check: {datetime.now().strftime('%Y-%m-%d %H:%M')}"
+
                 send_notification(msg)
-            elif has_any_results:
-                msg = f"No products found for keywords {args.keywords}\n\n" + "\n\n".join(notification_lines)
-                send_notification(msg)
-            else:
-                log(f"No results for any region.")
+                last_summary_time = time.time()
+                cycle_count = 0
+                summary_counts = {kw: 0 for kw in args.keywords}
 
             time.sleep(interval_sec)
     except KeyboardInterrupt:
