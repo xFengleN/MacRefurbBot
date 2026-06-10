@@ -12,6 +12,7 @@ import json
 
 # Configuration
 COUNTRIES = [
+    {'code': 'be', 'name': 'Belgium', 'url_path': '/be-nl'},
     {'code': 'de', 'name': 'Germany', 'url_path': '/de'},
     {'code': 'fr', 'name': 'France', 'url_path': '/fr'},
     {'code': 'nl', 'name': 'Netherlands', 'url_path': '/nl'},
@@ -270,7 +271,7 @@ def main():
     parser.add_argument('-d', '--logdir', type=str, default=DEFAULT_LOG_DIR,
                         help=f'Log directory (default: {DEFAULT_LOG_DIR})')
     parser.add_argument('-r', '--regions', nargs='+', default=[DEFAULT_COUNTRY],
-                        help=f'Regions to check, e.g., -r de fr or -r all (default: {DEFAULT_COUNTRY})')
+                        help=f'Regions to check, e.g., -r de fr or -r all. Available: {", ".join(c["code"] for c in COUNTRIES)} (default: {DEFAULT_COUNTRY})')
     parser.add_argument('-m', '--minram', type=int, default=64,
                         help='Minimum RAM in GB to notify (default: 64)')
     parser.add_argument('-k', '--keywords', nargs='+', default=[KEYWORD],
